@@ -38,6 +38,8 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--precision", default="32-true", choices=["32-true", "16-mixed", "bf16-mixed"])
     p.add_argument("--num_workers", type=int, default=0)
     p.add_argument("--seed", type=int, default=42)
+    p.add_argument("--overfit_batches", type=int, default=0, help="debug: train on the same N batches every epoch (no shuffling), to test memorization")
+    p.add_argument("--tags", nargs="*", default=[], help="W&B tags, also appended to the run name (e.g. diag)")
     p.add_argument("--test", action="store_true")
     return p.parse_args()
 
@@ -52,7 +54,9 @@ def train(args: argparse.Namespace):
                                   weight_decay=args.weight_decay, warmup_ratio=args.warmup_ratio)
 
     run_name = f"{args.init}-{args.input_format}_lr{args.lr:g}_bs{args.batch_size}_wd{args.weight_decay:g}_s{args.seed}"
-    logger = WandbLogger(entity=WANDB_ENTITY, project=WANDB_PROJECT, group=args.init, name=run_name)
+    if args.tags:
+        run_name += "_" + "-".join(args.tags)
+    logger = WandbLogger(entity=WANDB_ENTITY, project=WANDB_PROJECT, group=args.init, name=run_name, tags=args.tags)
     logger.log_hyperparams(vars(args) | {"model_name": MODEL_NAME})
 
     # early stopping on val/loss, keep the epoch with the best val/acc (as in project 1)
@@ -64,6 +68,7 @@ def train(args: argparse.Namespace):
     trainer = L.Trainer(max_epochs=args.max_epochs, accelerator=args.accelerator, devices=1,
                         precision=args.precision, logger=logger, gradient_clip_val=args.grad_clip,
                         callbacks=[checkpoint, early_stopping, LearningRateMonitor(logging_interval="step")],
+                        overfit_batches=args.overfit_batches, log_every_n_steps=10,
                         deterministic="warn")  # some GPU ops have no deterministic version
     trainer.fit(model, datamodule=dm)
     logger.experiment.summary["best_val_acc"] = checkpoint.best_model_score.item()

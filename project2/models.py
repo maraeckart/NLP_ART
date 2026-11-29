@@ -42,7 +42,9 @@ class TransformerClassifier(L.LightningModule):
         return loss
 
     def training_step(self, batch, batch_idx):
-        return self._step(batch, "train")
+        loss = self._step(batch, "train")
+        self.log("train/loss_step", loss, on_step=True, on_epoch=False)  # per step: shows when learning starts/collapses
+        return loss
 
     def validation_step(self, batch, batch_idx):
         self._step(batch, "val")
