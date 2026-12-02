@@ -8,13 +8,17 @@ from src.models import Classifier
 
 class TransformerClassifier(L.LightningModule):
     def __init__(self, model_name: str, init: str, input_format: str, clf_hidden_dim: int, dropout: float,
-                 lr: float, weight_decay: float, warmup_ratio: float):
+                 lr: float, weight_decay: float, warmup_ratio: float, encoder_dropout: float = 0.1):
         super().__init__()
         self.save_hyperparameters()
         # same config (layers, hidden size, heads, vocab, dropout) for both: only the starting weights differ
-        config = AutoConfig.from_pretrained(model_name)
+        config = AutoConfig.from_pretrained(
+            model_name,
+            hidden_dropout_prob=encoder_dropout,  # after attention and feed-forward in every layer (RoBERTa: 0.1)
+            attention_probs_dropout_prob=encoder_dropout,  # on the attention weights (RoBERTa: 0.1)
+        )
         if init == "pretrained":
-            self.encoder = AutoModel.from_pretrained(model_name, add_pooling_layer=False)
+            self.encoder = AutoModel.from_pretrained(model_name, config=config, add_pooling_layer=False)
         elif init == "random":
             self.encoder = AutoModel.from_config(config, add_pooling_layer=False)  # HF init: normal(0, 0.02)
         else:

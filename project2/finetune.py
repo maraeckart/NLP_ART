@@ -28,7 +28,8 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--lr", type=float, default=1e-5)
     p.add_argument("--batch_size", type=int, default=32)
     p.add_argument("--clf_hidden_dim", type=int, default=256)
-    p.add_argument("--dropout", type=float, default=0.1)  # classifier only, the encoder keeps its config (0.1)
+    p.add_argument("--dropout", type=float, default=0.1)  # classifier head only
+    p.add_argument("--encoder_dropout", type=float, default=0.1)  # all encoder layers (model hyperparameter: same for both inits)
     p.add_argument("--weight_decay", type=float, default=0.01)
     p.add_argument("--warmup_ratio", type=float, default=0.1)
     p.add_argument("--grad_clip", type=float, default=1.0)
@@ -51,9 +52,11 @@ def train(args: argparse.Namespace):
                                num_workers=args.num_workers, pin_memory=args.accelerator == "gpu")
     model = TransformerClassifier(MODEL_NAME, init=args.init, input_format=args.input_format,
                                   clf_hidden_dim=args.clf_hidden_dim, dropout=args.dropout, lr=args.lr,
-                                  weight_decay=args.weight_decay, warmup_ratio=args.warmup_ratio)
+                                  weight_decay=args.weight_decay, warmup_ratio=args.warmup_ratio,
+                                  encoder_dropout=args.encoder_dropout)
 
-    run_name = f"{args.init}-{args.input_format}_lr{args.lr:g}_bs{args.batch_size}_wd{args.weight_decay:g}_s{args.seed}"
+    run_name = (f"{args.init}-{args.input_format}_lr{args.lr:g}_bs{args.batch_size}_wd{args.weight_decay:g}"
+                f"_ed{args.encoder_dropout:g}_s{args.seed}")
     if args.tags:
         run_name += "_" + "-".join(args.tags)
     logger = WandbLogger(entity=WANDB_ENTITY, project=WANDB_PROJECT, group=args.init, name=run_name, tags=args.tags)
