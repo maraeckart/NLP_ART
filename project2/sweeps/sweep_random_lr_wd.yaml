@@ -1,0 +1,33 @@
+# Random init: grid over learning rate (exponential, as in the lecture) and weight decay (against overfitting)
+# batch size fixed at 128 (debug runs: bs 32-256 all reach ~0.65 val/acc, 128 has memory headroom for all formats)
+program: project2/finetune.py
+entity: mara-eckart-nlp
+project: art-p2
+method: grid
+metric:
+  name: best_val_acc
+  goal: maximize
+parameters:
+  lr:
+    values: [1.0e-5, 3.0e-5, 1.0e-4]  # 1e-4 collapsed at bs 32, tests whether bs 128 is stable there
+  weight_decay:
+    values: [0.01, 0.1]
+  init:
+    value: random
+  input_format:
+    value: separate
+  batch_size:
+    value: 128
+  max_epochs:
+    value: 20
+  patience:
+    value: 5
+command:
+  - ${env}
+  - ${interpreter}
+  - ${program}
+  - ${args}
+  - --accelerator=gpu
+  - --precision=bf16-mixed
+  - --num_workers=4
+  - --tags=sweep
