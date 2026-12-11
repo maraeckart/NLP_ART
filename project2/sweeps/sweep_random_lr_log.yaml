@@ -1,4 +1,4 @@
-# lr on a log grid (half-decade steps) with the final regularization: wd 0.1 (sweep 1), encoder_dropout 0.3 (sweep 2)
+
 program: project2/finetune.py
 entity: mara-eckart-nlp
 project: art-p2

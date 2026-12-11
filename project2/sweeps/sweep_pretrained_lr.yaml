@@ -1,5 +1,3 @@
-# pretrained: same model hyperparameters as random (encoder_dropout 0.3, head, input format), own lr on a log grid
-# around the RoBERTa fine-tuning range (1e-5 to 3e-5); input_format: set to the winner of the format ablation
 program: project2/finetune.py
 entity: mara-eckart-nlp
 project: art-p2
