@@ -42,6 +42,8 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--overfit_batches", type=int, default=0, help="debug: train on the same N batches every epoch (no shuffling), to test memorization")
     p.add_argument("--tags", nargs="*", default=[], help="W&B tags, also appended to the run name (e.g. diag)")
     p.add_argument("--test", action="store_true")
+    p.add_argument("--test_only", metavar="RUN_ID", default=None,
+                   help="no training: test best.ckpt of this W&B run and log the results into that run")
     return p.parse_args()
 
 
@@ -84,5 +86,25 @@ def train(args: argparse.Namespace):
     wandb.finish()
 
 
+def test_only(args: argparse.Namespace):
+    """Test an already trained checkpoint; results go into the same W&B run as its training and val results"""
+    model = TransformerClassifier.load_from_checkpoint(CHECKPOINT_ROOT / args.init / args.test_only / "best.ckpt",
+                                                       map_location="cpu")
+    hp = model.hparams  # format etc. come from the checkpoint, not from the command line
+    dm = TransformerDataModule(hp.model_name, input_format=hp.input_format, batch_size=args.batch_size,
+                               num_workers=args.num_workers, pin_memory=args.accelerator == "gpu")
+    logger = WandbLogger(entity=WANDB_ENTITY, project=WANDB_PROJECT, id=args.test_only, resume="must")
+    # logger=False: Lightning would also write epoch=0 / global_step=0 over the training values in the summary
+    trainer = L.Trainer(accelerator=args.accelerator, devices=1, precision=args.precision, logger=False)
+    results = trainer.test(model, datamodule=dm)[0]
+    summary = logger.experiment.summary
+    last_step = summary.get("trainer/global_step")
+    summary.update(results)  # test/acc, test/loss next to best_val_acc in the runs table
+    log_predictions(trainer, model, dm.test_dataloader(), dm.ds["test"], logger, key="test/predictions", ckpt_path=None)
+    summary["trainer/global_step"] = last_step  # log_table sets it to 0, keep the value from training
+    wandb.finish()
+
+
 if __name__ == "__main__":
-    train(parse_args())
+    args = parse_args()
+    test_only(args) if args.test_only else train(args)
