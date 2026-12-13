@@ -8,5 +8,9 @@ nltk>=3.9
 numpy
 pandas
 scikit-learn
+scipy
 matplotlib
 ipykernel
+requests
+pytest
+anthropic
