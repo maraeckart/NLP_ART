@@ -1,0 +1,5 @@
+variant,acc,acc_test_like (n=286),run_id,init,input_format,swap_flip_rate
+original,0.776,0.773,h0wjmz65,pretrained,h_only,0.995
+no_obs,0.776,0.773,h0wjmz65,pretrained,h_only,0.995
+shuffled_obs,0.776,0.773,h0wjmz65,pretrained,h_only,0.995
+swap_h,0.775,0.773,h0wjmz65,pretrained,h_only,0.995
