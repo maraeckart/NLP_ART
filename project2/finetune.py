@@ -25,6 +25,7 @@ def parse_args() -> argparse.Namespace:
     p = argparse.ArgumentParser()
     p.add_argument("--init", required=True, choices=["random", "pretrained"])
     p.add_argument("--input_format", default="separate", choices=INPUT_FORMATS)
+    p.add_argument("--architecture", default="cross", choices=["cross", "bi"], help="cross-encoder or bi-encoder")
     p.add_argument("--lr", type=float, default=1e-5)
     p.add_argument("--batch_size", type=int, default=32)
     p.add_argument("--clf_hidden_dim", type=int, default=256)
@@ -50,14 +51,16 @@ def parse_args() -> argparse.Namespace:
 def train(args: argparse.Namespace):
     L.seed_everything(args.seed)  # before building the model: makes the random weights reproducible
 
-    dm = TransformerDataModule(MODEL_NAME, input_format=args.input_format, batch_size=args.batch_size,
+    dm = TransformerDataModule(MODEL_NAME, input_format=args.input_format, architecture=args.architecture,
+                               batch_size=args.batch_size,
                                num_workers=args.num_workers, pin_memory=args.accelerator == "gpu")
     model = TransformerClassifier(MODEL_NAME, init=args.init, input_format=args.input_format,
                                   clf_hidden_dim=args.clf_hidden_dim, dropout=args.dropout, lr=args.lr,
                                   weight_decay=args.weight_decay, warmup_ratio=args.warmup_ratio,
-                                  encoder_dropout=args.encoder_dropout)
+                                  encoder_dropout=args.encoder_dropout, architecture=args.architecture)
 
-    run_name = (f"{args.init}-{args.input_format}_lr{args.lr:g}_bs{args.batch_size}_wd{args.weight_decay:g}"
+    arch = "bi-" if args.architecture == "bi" else ""  # cross-encoder names stay as before
+    run_name = (f"{args.init}-{arch}{args.input_format}_lr{args.lr:g}_bs{args.batch_size}_wd{args.weight_decay:g}"
                 f"_ed{args.encoder_dropout:g}_s{args.seed}")
     if args.tags:
         run_name += "_" + "-".join(args.tags)
@@ -91,11 +94,22 @@ def test_only(args: argparse.Namespace):
     model = TransformerClassifier.load_from_checkpoint(CHECKPOINT_ROOT / args.init / args.test_only / "best.ckpt",
                                                        map_location="cpu")
     hp = model.hparams  # format etc. come from the checkpoint, not from the command line
-    dm = TransformerDataModule(hp.model_name, input_format=hp.input_format, batch_size=args.batch_size,
+    dm = TransformerDataModule(hp.model_name, input_format=hp.input_format, architecture=hp.architecture,
+                               batch_size=args.batch_size,
                                num_workers=args.num_workers, pin_memory=args.accelerator == "gpu")
-    logger = WandbLogger(entity=WANDB_ENTITY, project=WANDB_PROJECT, id=args.test_only, resume="must")
     # logger=False: Lightning would also write epoch=0 / global_step=0 over the training values in the summary
     trainer = L.Trainer(accelerator=args.accelerator, devices=1, precision=args.precision, logger=False)
+
+    # right checkpoint for this run? checked before anything is written to W&B
+    logged = wandb.Api().run(f"{WANDB_ENTITY}/{WANDB_PROJECT}/{args.test_only}")
+    for key in ["init", "input_format", "lr", "weight_decay", "encoder_dropout"]:
+        assert hp[key] == logged.config[key], f"{key}: checkpoint {hp[key]} != W&B run {logged.config[key]}"
+    assert hp.architecture == logged.config.get("architecture", "cross"), "architecture differs from the W&B run"
+    val_acc = trainer.validate(model, datamodule=dm)[0]["val/acc"]
+    print(f"check: val acc {val_acc:.3f} | best_val_acc in W&B {logged.summary['best_val_acc']:.3f}")
+    assert abs(val_acc - logged.summary["best_val_acc"]) <= 0.005, "checkpoint does not reproduce the run's val result"
+
+    logger = WandbLogger(entity=WANDB_ENTITY, project=WANDB_PROJECT, id=args.test_only, resume="must")
     results = trainer.test(model, datamodule=dm)[0]
     summary = logger.experiment.summary
     last_step = summary.get("trainer/global_step")

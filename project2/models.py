@@ -8,7 +8,8 @@ from src.models import Classifier
 
 class TransformerClassifier(L.LightningModule):
     def __init__(self, model_name: str, init: str, input_format: str, clf_hidden_dim: int, dropout: float,
-                 lr: float, weight_decay: float, warmup_ratio: float, encoder_dropout: float = 0.1):
+                 lr: float, weight_decay: float, warmup_ratio: float, encoder_dropout: float = 0.1,
+                 architecture: str = "cross"):
         super().__init__()
         self.save_hyperparameters()
         # same config (layers, hidden size, heads, vocab, dropout) for both: only the starting weights differ
@@ -24,7 +25,11 @@ class TransformerClassifier(L.LightningModule):
         else:
             raise ValueError(init)
         n_outputs = 2 if input_format == "joint" else 1  # joint: 1 sequence -> 2 logits, else 1 score per sequence
-        self.classifier = Classifier(config.hidden_size, clf_hidden_dim, n_outputs, dropout)
+        # cross: observations and hypothesis in one sequence (attention between all tokens)
+        # bi: context and hypotheses encoded separately, classifier on [u, v, u*v, |u-v|] (Sentence-BERT features)
+        assert architecture in ("cross", "bi"), architecture
+        input_dim = 4 * config.hidden_size if architecture == "bi" else config.hidden_size
+        self.classifier = Classifier(input_dim, clf_hidden_dim, n_outputs, dropout)
         self.loss_fn = nn.CrossEntropyLoss()
 
     def forward(self, batch: dict) -> torch.Tensor:
@@ -34,7 +39,15 @@ class TransformerClassifier(L.LightningModule):
             attention_mask=batch["attention_mask"].view(B * n_seq, L),
         )
         cls = out.last_hidden_state[:, 0]  # vector of the <s> token: [B * n_seq, H]
+        if self.hparams.architecture == "bi":
+            return self.bi_scores(cls.view(B, n_seq, -1))
         return self.classifier(cls).view(B, 2)  # [B, 2] logits (h1, h2)
+
+    def bi_scores(self, cls: torch.Tensor) -> torch.Tensor:
+        """bi-encoder: cls [B, 3, H] = context (O1 O2), h1, h2 -> [B, 2] logits; no token of h sees the context"""
+        u = cls[:, :1].expand(-1, 2, -1)  # context vector, once per hypothesis
+        v = cls[:, 1:]
+        return self.classifier(torch.cat([u, v, u * v, (u - v).abs()], dim=-1)).squeeze(-1)
 
     def _step(self, batch: dict, stage: str) -> torch.Tensor:
         logits = self(batch)

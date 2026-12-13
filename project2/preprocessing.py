@@ -16,10 +16,13 @@ os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
 INPUT_FORMATS = ["separate", "h_last", "h_only", "joint"]
 
 
-def build_inputs(ex: dict, input_format: str, sep: str) -> list[tuple[str, str | None]]:
+def build_inputs(ex: dict, input_format: str, sep: str, architecture: str = "cross") -> list[tuple[str, str | None]]:
     """input formatting"""
     o1, o2 = clean_text(ex["observation_1"]), clean_text(ex["observation_2"])
     h1, h2 = clean_text(ex["hypothesis_1"]), clean_text(ex["hypothesis_2"])
+    if architecture == "bi":  # context and hypotheses as separate sequences: <s> O1 O2 </s>, <s> h1 </s>, <s> h2 </s>
+        assert input_format == "separate", "bi-encoder is implemented for the separate format only"
+        return [(f"{o1} {o2}", None), (h1, None), (h2, None)]
     if input_format == "separate":
         return [(f"{o1} {h1} {o2}", None), (f"{o1} {h2} {o2}", None)]  # <s> O1 h O2 </s>
     if input_format == "h_last":
@@ -31,12 +34,12 @@ def build_inputs(ex: dict, input_format: str, sep: str) -> list[tuple[str, str |
     raise ValueError(input_format)
 
 
-def encode_split(split_ds, tokenizer, input_format: str) -> list[dict]:
+def encode_split(split_ds, tokenizer, input_format: str, architecture: str = "cross") -> list[dict]:
     """list of token id lists + target"""
     sep = tokenizer.sep_token * 2  # "</s></s>", same separator RoBERTa uses between two segments
     samples = []
     for ex in split_ds:
-        input_ids = [tokenizer(text, pair)["input_ids"] for text, pair in build_inputs(ex, input_format, sep)]
+        input_ids = [tokenizer(text, pair)["input_ids"] for text, pair in build_inputs(ex, input_format, sep, architecture)]
         assert max(len(ids) for ids in input_ids) <= tokenizer.model_max_length  # no truncation needed
         samples.append({"input_ids": input_ids, "target": ex["target"]})
     return samples
@@ -56,11 +59,13 @@ def collate(batch: list[dict], pad_id: int) -> dict:
 
 
 class TransformerDataModule(L.LightningDataModule):
-    def __init__(self, model_name: str = "roberta-base", input_format: str = "separate", batch_size: int = 32,
+    def __init__(self, model_name: str = "roberta-base", input_format: str = "separate", architecture: str = "cross",
+                 batch_size: int = 32,
                  num_workers: int = 0, pin_memory: bool = False):
         super().__init__()
         self.tokenizer = AutoTokenizer.from_pretrained(model_name)
         self.input_format = input_format
+        self.architecture = architecture
         self.batch_size = batch_size
         self.num_workers = num_workers
         self.pin_memory = pin_memory
@@ -71,7 +76,8 @@ class TransformerDataModule(L.LightningDataModule):
             return
         self.ds = load_ds()  # raw text
         for split in self.ds:
-            self.datasets[split] = encode_split(self.ds[split], self.tokenizer, self.input_format)
+            self.datasets[split] = encode_split(self.ds[split], self.tokenizer, self.input_format,
+                                                 self.architecture)
 
     def _dataloader(self, split: str, shuffle: bool = False) -> DataLoader:
         return DataLoader(

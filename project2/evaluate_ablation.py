@@ -1,4 +1,3 @@
-"""Evaluate a trained checkpoint on modified inputs: does the model use the observations, is it order-invariant?"""
 import argparse
 import re
 import sys
@@ -11,7 +10,6 @@ sys.path.insert(0, str(ROOT))
 import numpy as np
 import pandas as pd
 import torch
-import wandb
 from torch.utils.data import DataLoader
 from transformers import AutoTokenizer
 
@@ -19,7 +17,6 @@ from project2.models import TransformerClassifier
 from project2.preprocessing import build_inputs, collate
 from src.data import load_ds
 
-WANDB_PATH = "mara-eckart-nlp/art-p2"
 CHECKPOINT_ROOT = ROOT / "checkpoints" / "project2"
 RESULTS_DIR = ROOT / "project2" / "results"
 TEST_LIKE_MIN_DIFF = 5  
@@ -33,8 +30,6 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--device", default="cuda", choices=["cuda", "mps", "cpu"])
     p.add_argument("--batch_size", type=int, default=128)
     p.add_argument("--limit", type=int, default=None, help="only the first N examples (quick check)")
-    p.add_argument("--no_check_wandb", dest="check_wandb", action="store_false",
-                   help="skip comparing the original accuracy with best_val_acc in W&B")
     return p.parse_args()
 
 
@@ -82,6 +77,7 @@ def main():
     args = parse_args()
     ckpt = torch.load(CHECKPOINT_ROOT / args.init / args.run_id / "best.ckpt", map_location="cpu", weights_only=False)
     hp = ckpt["hyper_parameters"]
+    assert hp.get("architecture", "cross") == "cross", "ablations are implemented for the cross-encoder only"
     model = TransformerClassifier(**hp)  # pretrained: downloads roberta-base once, then overwritten by the checkpoint
     model.load_state_dict(ckpt["state_dict"])
     model.to(args.device).eval()
@@ -101,13 +97,6 @@ def main():
         rows.append({"variant": name, "acc": correct.mean(), f"acc_test_like (n={test_like.sum()})": correct[test_like].mean()})
     # swap_h: the same answer should be chosen, so the predicted index has to flip
     flip_rate = (preds["swap_h"] != preds["original"]).mean()
-
-    # right checkpoint? original val accuracy has to match best_val_acc that training logged for this run
-    if args.split == "validation" and args.limit is None and args.check_wandb:
-        logged = wandb.Api().run(f"{WANDB_PATH}/{args.run_id}").summary["best_val_acc"]
-        acc = rows[0]["acc"]
-        print(f"check: original val acc {acc:.3f} | best_val_acc in W&B {logged:.3f}")
-        assert abs(acc - logged) <= 0.005, "checkpoint does not reproduce the logged result (wrong run or weights?)"
 
     results = pd.DataFrame(rows).round(3)
     print(results.to_string(index=False))
