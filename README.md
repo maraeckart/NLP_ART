@@ -128,7 +128,7 @@ Accuracy, mean ± std over seeds 42, 43, 44 (bi-encoder: seed 42 only). Model se
 | RoBERTa pretrained, h_only | 0.780 ± 0.009 | 0.589 ± 0.016 |
 | RoBERTa pretrained, bi-encoder | 0.820 | 0.607 |
 
-LLM: Qwen3.5-9B (Q8_0, Ollama), greedy decoding, no training.<br>Few-shot: 4 fixed training examples (2 per label). <br>± = 95% interval over examples (greedy decoding is deterministic, so no seed variance).
+LLM: Qwen3.5-9B (Q8_0, Ollama), greedy decoding (thinking mode: sampling with the model card settings), no training.<br>Few-shot: 4 fixed training examples (2 per label). <br>± = 95% interval over examples (greedy decoding is deterministic, so no seed variance).
 
 | prompt | val acc | test acc |
 |---|---|---|
@@ -136,7 +136,7 @@ LLM: Qwen3.5-9B (Q8_0, Ollama), greedy decoding, no training.<br>Few-shot: 4 fix
 | few-shot (final configuration) | 0.947 ± 0.014 | 0.836 ± 0.019 |
 | zero-shot chain of thought | 0.933 ± 0.015 | 0.824 ± 0.019 |
 | few-shot structured template | 0.943 ± 0.014 | 0.833 ± 0.019 |
-| few-shot thinking mode (200 examples) | | |
+| few-shot thinking mode (200 examples) | 0.970 ± 0.024 | 0.865 ± 0.047 |
 | Claude Sonnet 5.5, few-shot (200 examples) | 0.970 ± 0.024 | 0.885 ± 0.044 |
 
 

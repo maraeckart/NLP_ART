@@ -63,7 +63,7 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--split", default="validation", choices=["validation", "test"])
     p.add_argument("--sample", type=int, default=None, help="random subset of N examples (same for every run)")
     p.add_argument("--limit", type=int, default=None, help="only the first N examples (quick check)")
-    p.add_argument("--max_model_len", type=int, default=12288, help="context length (ollama: num_ctx)")
+    p.add_argument("--num_ctx", type=int, default=12288, help="context length in tokens")
     p.add_argument("--workers", type=int, default=4, help="ollama: parallel requests (set OLLAMA_NUM_PARALLEL as well)")
     p.add_argument("--seed", type=int, default=42, help="sampling seed of the model")
     p.add_argument("--tags", nargs="*", default=[])
@@ -158,7 +158,7 @@ def sampling(args) -> dict:
 def ask_ollama(messages: list[dict], args) -> tuple[str, float | None]:
     s = sampling(args)
     options = {k: v for k, v in s.items() if k != "max_tokens"} | {
-        "num_predict": s["max_tokens"], "num_ctx": args.max_model_len, "seed": args.seed}
+        "num_predict": s["max_tokens"], "num_ctx": args.num_ctx, "seed": args.seed}
     r = requests.post(OLLAMA_URL, timeout=900, json={
         "model": args.model, "messages": messages, "think": args.thinking, "stream": False, "options": options,
         "logprobs": True, "top_logprobs": TOP_LOGPROBS})
