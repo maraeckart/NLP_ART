@@ -1,11 +1,4 @@
-"""Gradient x input saliency for a trained `separate` checkpoint, cross-encoder or bi-encoder:
-which tokens drive the decision between h1 and h2?
 
-separate: both sequences "<s> O1 h O2 </s>" are scored. bi: "<s> O1 O2 </s>", "<s> h1 </s>", "<s> h2 </s>" are encoded
-separately and only their <s> vectors meet in the classifier. The explained quantity is the score difference
-d = s(predicted hypothesis) - s(other hypothesis). Attribution of a token = gradient of d w.r.t. its word embedding,
-times that embedding, summed over the hidden dimensions. Positive = evidence for the predicted hypothesis.
-"""
 import argparse
 import json
 import sys
