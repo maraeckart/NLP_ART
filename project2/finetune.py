@@ -26,16 +26,16 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--init", required=True, choices=["random", "pretrained"])
     p.add_argument("--input_format", default="separate", choices=INPUT_FORMATS)
     p.add_argument("--architecture", default="cross", choices=["cross", "bi"], help="cross-encoder or bi-encoder")
-    p.add_argument("--lr", type=float, default=1e-5)
-    p.add_argument("--batch_size", type=int, default=32)
+    p.add_argument("--lr", type=float, default=None, help="default: 3e-5 random / 1e-5 pretrained")
+    p.add_argument("--batch_size", type=int, default=128)
     p.add_argument("--clf_hidden_dim", type=int, default=256)
     p.add_argument("--dropout", type=float, default=0.1)  # classifier head only
-    p.add_argument("--encoder_dropout", type=float, default=0.1)  # all encoder layers (model hyperparameter: same for both inits)
-    p.add_argument("--weight_decay", type=float, default=0.01)
+    p.add_argument("--encoder_dropout", type=float, default=0.3)  # all encoder layers (model hyperparameter: same for both inits)
+    p.add_argument("--weight_decay", type=float, default=0.1)
     p.add_argument("--warmup_ratio", type=float, default=0.1)
     p.add_argument("--grad_clip", type=float, default=1.0)
-    p.add_argument("--max_epochs", type=int, default=10)
-    p.add_argument("--patience", type=int, default=3)
+    p.add_argument("--max_epochs", type=int, default=None, help="default: 20 random / 10 pretrained")
+    p.add_argument("--patience", type=int, default=None, help="default: 5 random / 3 pretrained")
     p.add_argument("--accelerator", default="cpu", choices=["cpu", "gpu", "mps"])
     p.add_argument("--precision", default="32-true", choices=["32-true", "16-mixed", "bf16-mixed"])
     p.add_argument("--num_workers", type=int, default=0)
@@ -45,7 +45,14 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--test", action="store_true")
     p.add_argument("--test_only", metavar="RUN_ID", default=None,
                    help="no training: test best.ckpt of this W&B run and log the results into that run")
-    return p.parse_args()
+    args = p.parse_args()
+    # final configurations (sweeps on validation): random init needs a higher lr and more epochs
+    defaults = {"random": {"lr": 3e-5, "max_epochs": 20, "patience": 5},
+                "pretrained": {"lr": 1e-5, "max_epochs": 10, "patience": 3}}[args.init]
+    for name, value in defaults.items():
+        if getattr(args, name) is None:
+            setattr(args, name, value)
+    return args
 
 
 def train(args: argparse.Namespace):
@@ -67,7 +74,7 @@ def train(args: argparse.Namespace):
     logger = WandbLogger(entity=WANDB_ENTITY, project=WANDB_PROJECT, group=args.init, name=run_name, tags=args.tags)
     logger.log_hyperparams(vars(args) | {"model_name": MODEL_NAME})
 
-    # early stopping on val/loss, keep the epoch with the best val/acc (as in project 1)
+    # early stopping on val/loss, keep the epoch with the best val/acc 
     checkpoint = ModelCheckpoint(dirpath=CHECKPOINT_ROOT / args.init / logger.experiment.id, filename="best",
                                  monitor="val/acc", mode="max", save_top_k=1,
                                  save_weights_only=True)  # ~0.5 GB instead of ~1.5 GB with optimizer state
@@ -90,7 +97,6 @@ def train(args: argparse.Namespace):
 
 
 def test_only(args: argparse.Namespace):
-    """Test an already trained checkpoint; results go into the same W&B run as its training and val results"""
     model = TransformerClassifier.load_from_checkpoint(CHECKPOINT_ROOT / args.init / args.test_only / "best.ckpt",
                                                        map_location="cpu")
     hp = model.hparams  # format etc. come from the checkpoint, not from the command line
@@ -100,7 +106,7 @@ def test_only(args: argparse.Namespace):
     # logger=False: Lightning would also write epoch=0 / global_step=0 over the training values in the summary
     trainer = L.Trainer(accelerator=args.accelerator, devices=1, precision=args.precision, logger=False)
 
-    # right checkpoint for this run? checked before anything is written to W&B
+    # right checkpoint?
     logged = wandb.Api().run(f"{WANDB_ENTITY}/{WANDB_PROJECT}/{args.test_only}")
     for key in ["init", "input_format", "lr", "weight_decay", "encoder_dropout"]:
         assert hp[key] == logged.config[key], f"{key}: checkpoint {hp[key]} != W&B run {logged.config[key]}"

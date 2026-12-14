@@ -1,7 +1,3 @@
-"""Unit tests for project 2: input formats, batching, models, LLM answer parsing, saliency segments.
-
-Run from the repository root: pytest tests
-"""
 from types import SimpleNamespace
 
 import numpy as np
@@ -66,7 +62,7 @@ def test_collate_pads_and_masks():
 
 @pytest.mark.parametrize("architecture", ["cross", "bi"])
 def test_model_scores_each_hypothesis_independently_of_position(tokenizer, architecture):
-    """swapping h1 and h2 must swap the two logits: no position bias by construction"""
+    #swapping h1 and h2 must swap the two logits: no position bias by construction
     model = make_model(architecture)
     swapped = EX | {"hypothesis_1": EX["hypothesis_2"], "hypothesis_2": EX["hypothesis_1"]}
     with torch.no_grad():
@@ -77,7 +73,6 @@ def test_model_scores_each_hypothesis_independently_of_position(tokenizer, archi
 
 
 def test_padding_does_not_change_scores(tokenizer):
-    """a sequence scores the same alone and next to a longer one in the same batch"""
     model = make_model("cross")
     short = EX | {"hypothesis_2": EX["hypothesis_1"]}  # both sequences have the same length: no padding
     long = EX | {"hypothesis_2": EX["hypothesis_1"] + " Then he went home and drank all of it at once."}
